@@ -11,39 +11,26 @@ CRM для отдела продаж: Django-проект, подключённ�
 - Django REST Framework
 - psycopg2-binary, django-environ, django-debug-toolbar
 
-## Как запустить
+## Запуск в Docker
 
-1. Поднять базу данных:
+```
+cp .env.example .env        # и заполнить SECRET_KEY, пароли
+docker compose up -d --build
+docker compose exec web python manage.py migrate
+docker compose exec web python manage.py createsuperuser
+```
 
-   ```
-   docker compose up -d
-   ```
+Сайт: http://localhost:8000/, admin panel: http://localhost:8000/admin/
 
-2. Установить зависимости (если окружение ещё не настроено):
+Для разработки (IDE, pre-commit) на хосте:
 
-   ```
-   python -m venv venv --system-site-packages
-   venv\Scripts\activate          # Windows
-   pip install -r requirements.txt
-   ```
+```
+python -m venv venv && source venv/bin/activate
+pip install -r requirements/dev.txt
+pre-commit install
+```
 
-3. Создать файл `.env` с параметрами подключения (см. `.env.example`). Сам `.env` в репозиторий не коммитится.
-
-4. Применить миграции и создать суперпользователя:
-
-   ```
-   python manage.py migrate
-   python manage.py createsuperuser
-   ```
-
-5. Запустить сервер разработки:
-
-   ```
-   python manage.py runserver
-   ```
-
-   - Admin-панель: http://127.0.0.1:8000/admin/
-   - REST API: http://127.0.0.1:8000/api/
+Ветки: `main` — релизы, `develop` — разработка, задачи — `feature/*` от `develop`.
 
 ## REST API
 
