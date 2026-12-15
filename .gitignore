@@ -13,3 +13,9 @@ staticfiles/
 htmlcov/
 pip-metadata-*/
 pip-unpack-*/
+pip-build-tracker-*/
+pip-ephem-wheel-cache-*/
+pip-install-*/
+.env.prod
+nginx/certs/
+backups/
