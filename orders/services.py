@@ -7,7 +7,7 @@ from django.db.models import F
 from catalog.models import Product
 
 from .models import Order, OrderItem, OrderStatusLog, PromoCode
-from .notifications import send_order_placed, send_status_changed
+from .tasks import send_order_placed_task, send_status_changed_task
 
 logger = logging.getLogger(__name__)
 
@@ -99,8 +99,9 @@ def place_order(
     )
     cart.items.all().delete()
 
-    # Письмо уходит только после успешного COMMIT: если транзакция откатится, письма не будет
-    transaction.on_commit(lambda: send_order_placed(order.pk))
+    # Задача ставится в очередь только после успешного COMMIT: если транзакция откатится,
+    # письма не будет. Само письмо отправляет worker, а не веб-процесс
+    transaction.on_commit(lambda: send_order_placed_task.delay(order.pk))
     logger.info("Оформлен заказ №%s на сумму %s, покупатель %s", order.pk, order.total, user)
     return order
 
@@ -123,7 +124,7 @@ def change_status(order, new_status, *, by, comment=""):
     OrderStatusLog.objects.create(
         order=order, from_status=old_status, to_status=new_status, changed_by=by, comment=comment
     )
-    transaction.on_commit(lambda: send_status_changed(order.pk))
+    transaction.on_commit(lambda: send_status_changed_task.delay(order.pk))
     logger.info("Заказ №%s: %s → %s (%s)", order.pk, old_status, new_status, by)
     return order
 
