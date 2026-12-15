@@ -6,7 +6,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from PIL import Image, ImageDraw
 
-from catalog.models import Category, Product
+from catalog.models import Category, Product, ProductVariant
 
 CATEGORIES = [
     # (slug, название, slug родителя)
@@ -306,6 +306,28 @@ COLORS = {
     "business": "#868e96",
 }
 
+# Товары с несколькими вариантами: (название, артикул, цена, остаток).
+# Первый вариант использует базовый артикул товара, поэтому заменяет
+# вариант «Стандарт», созданный миграцией, а не добавляется к нему.
+EXTRA_VARIANTS = {
+    "NB-001": [
+        ("16 ГБ / 512 ГБ", "NB-001", "64990", 4),
+        ("32 ГБ / 1 ТБ", "NB-001-32-1T", "79990", 3),
+    ],
+    "HP-001": [
+        ("Чёрный", "HP-001", "32990", 5),
+        ("Серебристый", "HP-001-SLV", "33990", 4),
+    ],
+    "BK-001": [
+        ("Твёрдый переплёт", "BK-001", "1290", 20),
+        ("Мягкий переплёт", "BK-001-SOFT", "890", 10),
+    ],
+}
+
+
+def variants_for(sku, price, stock):
+    return EXTRA_VARIANTS.get(sku, [("Стандарт", sku, price, stock)])
+
 
 def make_image(sku, color):
     image = Image.new("RGB", (600, 400), color)
@@ -345,11 +367,26 @@ class Command(BaseCommand):
                 },
             )
             created_count += created
+            for variant_name, variant_sku, variant_price, variant_stock in variants_for(
+                sku, price, stock
+            ):
+                ProductVariant.objects.update_or_create(
+                    sku=variant_sku,
+                    defaults={
+                        "product": product,
+                        "name": variant_name,
+                        "price": Decimal(variant_price),
+                        "stock": variant_stock,
+                        "is_active": True,
+                    },
+                )
+            product.recalc_stock()
             if options["images"] and not product.image:
                 product.image.save(f"{sku.lower()}.png", make_image(sku, COLORS[category_slug]))
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"Категорий: {len(categories)}, товаров: {len(PRODUCTS)} (новых {created_count})"
+                f"Категорий: {len(categories)}, товаров: {len(PRODUCTS)} (новых {created_count}), "
+                f"вариантов: {ProductVariant.objects.count()}"
             )
         )

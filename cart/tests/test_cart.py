@@ -6,7 +6,7 @@ from django.urls import reverse
 
 from cart.models import Cart
 from cart.services import add_to_cart
-from catalog.models import Category, Product
+from catalog.models import Category, Product, ProductVariant
 
 User = get_user_model()
 
@@ -21,20 +21,27 @@ class CartTests(TestCase):
             slug="book",
             sku="BK-1",
             price=Decimal("1000"),
+            stock=0,
+        )
+        cls.variant = ProductVariant.objects.create(
+            product=cls.product,
+            name="Стандарт",
+            sku="BK-1",
+            price=Decimal("1000"),
             stock=5,
         )
         cls.user = User.objects.create_user("buyer", password="pass12345")
 
     def test_quantity_is_limited_by_stock(self):
         cart = Cart.objects.create(user=self.user)
-        self.assertEqual(add_to_cart(cart, self.product, 3), 3)
-        self.assertEqual(add_to_cart(cart, self.product, 10), 5)
+        self.assertEqual(add_to_cart(cart, self.variant, 3), 3)
+        self.assertEqual(add_to_cart(cart, self.variant, 10), 5)
 
     def test_guest_cart_is_merged_on_login(self):
-        add_url = reverse("cart:add", args=[self.product.pk])
+        add_url = reverse("cart:add", args=[self.variant.pk])
         self.client.post(add_url, {"quantity": 2})
         user_cart = Cart.objects.create(user=self.user)
-        add_to_cart(user_cart, self.product, 1)
+        add_to_cart(user_cart, self.variant, 1)
 
         self.client.post(reverse("login"), {"username": "buyer", "password": "pass12345"})
 

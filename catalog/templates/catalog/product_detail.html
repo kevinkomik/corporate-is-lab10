@@ -18,14 +18,33 @@
     <p class="fs-3 fw-bold">{{ product.price|floatformat:"2g" }} ₽
       {% if product.old_price %}<s class="fs-5 text-muted">{{ product.old_price|floatformat:"2g" }} ₽</s>{% endif %}</p>
     <p>{% if product.in_stock %}В наличии: {{ product.stock }} шт.{% else %}<span class="text-danger">Нет в наличии</span>{% endif %}</p>
-    {% if product.in_stock %}
-      <form method="post" action="{% url 'cart:add' product.pk %}" class="d-flex gap-2 mb-3" style="max-width:260px">
-        {% csrf_token %}
-        <input type="number" name="quantity" value="1" min="1" max="{{ product.stock }}" class="form-control">
-        <input type="hidden" name="next" value="{{ request.path }}">
-        <button class="btn btn-success text-nowrap">В корзину</button>
-      </form>
-    {% endif %}
+
+    <h2 class="h6 mt-3">Варианты</h2>
+    <table class="table table-sm bg-white" style="max-width:520px">
+      <thead><tr><th>Вариант</th><th>Артикул</th><th>Цена</th><th>Остаток</th><th></th></tr></thead>
+      <tbody>
+      {% for variant in variants %}
+        <tr>
+          <td>{{ variant.name }}</td>
+          <td class="text-muted small">{{ variant.sku }}</td>
+          <td>{{ variant.price|floatformat:"2g" }} ₽</td>
+          <td>{% if variant.in_stock %}{{ variant.stock }} шт.{% else %}<span class="text-danger">нет</span>{% endif %}</td>
+          <td>
+            {% if variant.in_stock %}
+              <form method="post" action="{% url 'cart:add' variant.pk %}" class="d-flex gap-1">{% csrf_token %}
+                <input type="number" name="quantity" value="1" min="1" max="{{ variant.stock }}" class="form-control form-control-sm" style="width:80px">
+                <input type="hidden" name="next" value="{{ request.path }}">
+                <button class="btn btn-sm btn-success text-nowrap">В корзину</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">Вариантов нет.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+
     <p>{{ product.description|linebreaksbr }}</p>
   </div>
 </div>

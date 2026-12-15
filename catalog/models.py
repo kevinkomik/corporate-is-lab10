@@ -179,10 +179,6 @@ class ProductVariant(models.Model):
     def __str__(self):
         return f"{self.product.name} — {self.name}"
 
-    @property
-    def in_stock(self) -> bool:
-        return self.stock > 0
-
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
         self.product.recalc_stock()
@@ -192,6 +188,10 @@ class ProductVariant(models.Model):
         result = super().delete(*args, **kwargs)
         product.recalc_stock()
         return result
+
+    @property
+    def in_stock(self) -> bool:
+        return self.stock > 0
 
 
 class Review(models.Model):

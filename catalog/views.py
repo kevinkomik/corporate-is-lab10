@@ -45,6 +45,7 @@ class ProductDetailView(DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         user = self.request.user
+        context["variants"] = self.object.variants.filter(is_active=True)
         context["reviews"] = self.object.reviews.filter(is_published=True).select_related("author")
         context["can_review"] = (
             user.is_authenticated and not self.object.reviews.filter(author=user).exists()

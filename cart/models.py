@@ -35,12 +35,9 @@ class Cart(models.Model):
 
 class CartItem(models.Model):
     cart = models.ForeignKey(Cart, on_delete=models.CASCADE, related_name="items")
-    product = models.ForeignKey("catalog.Product", on_delete=models.CASCADE, related_name="+")
     variant = models.ForeignKey(
         "catalog.ProductVariant",
         on_delete=models.CASCADE,
-        null=True,
-        blank=True,
         related_name="+",
         verbose_name="Вариант",
     )
@@ -49,13 +46,18 @@ class CartItem(models.Model):
     class Meta:
         ordering = ["pk"]
         constraints = [
-            models.UniqueConstraint(fields=["cart", "product"], name="one_line_per_product"),
+            models.UniqueConstraint(fields=["cart", "variant"], name="one_line_per_variant"),
             models.CheckConstraint(condition=Q(quantity__gte=1), name="cart_quantity_positive"),
         ]
 
     def __str__(self):
-        return f"{self.variant or self.product} × {self.quantity}"
+        return f"{self.variant} × {self.quantity}"
+
+    @property
+    def product(self):
+        """Товар варианта: шаблонам и API удобнее обращаться к товару напрямую."""
+        return self.variant.product
 
     @property
     def total(self):
-        return (self.variant.price if self.variant else self.product.price) * self.quantity
+        return self.variant.price * self.quantity

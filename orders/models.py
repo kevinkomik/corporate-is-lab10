@@ -125,8 +125,6 @@ class OrderItem(models.Model):
     variant = models.ForeignKey(
         "catalog.ProductVariant",
         on_delete=models.PROTECT,
-        null=True,
-        blank=True,
         related_name="order_items",
         verbose_name="Вариант",
     )

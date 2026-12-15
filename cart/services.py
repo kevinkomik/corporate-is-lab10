@@ -21,27 +21,27 @@ def get_cart(request, create=False):
     return cart
 
 
-def set_quantity(cart, product, quantity):
-    """Ставит количество товара в корзине, но не больше остатка. Возвращает итоговое."""
-    if not product.is_active:
+def set_quantity(cart, variant, quantity):
+    """Ставит количество варианта в корзине, но не больше остатка именно этого варианта."""
+    if not variant.is_active or not variant.product.is_active:
         raise ValidationError("Товар снят с продажи.")
-    quantity = min(quantity, product.stock)
+    quantity = min(quantity, variant.stock)
     if quantity <= 0:
-        CartItem.objects.filter(cart=cart, product=product).delete()
+        CartItem.objects.filter(cart=cart, variant=variant).delete()
         return 0
-    CartItem.objects.update_or_create(cart=cart, product=product, defaults={"quantity": quantity})
+    CartItem.objects.update_or_create(cart=cart, variant=variant, defaults={"quantity": quantity})
     cart.save(update_fields=["updated_at"])
     return quantity
 
 
-def add_to_cart(cart, product, quantity=1):
-    current = cart.items.filter(product=product).values_list("quantity", flat=True).first() or 0
-    return set_quantity(cart, product, current + quantity)
+def add_to_cart(cart, variant, quantity=1):
+    current = cart.items.filter(variant=variant).values_list("quantity", flat=True).first() or 0
+    return set_quantity(cart, variant, current + quantity)
 
 
 @transaction.atomic
 def merge_carts(source, target):
-    """Переносит товары из корзины гостя в корзину пользователя и удаляет корзину гостя."""
-    for item in source.items.select_related("product"):
-        add_to_cart(target, item.product, item.quantity)
+    """Переносит варианты из корзины гостя в корзину пользователя и удаляет корзину гостя."""
+    for item in source.items.select_related("variant"):
+        add_to_cart(target, item.variant, item.quantity)
     source.delete()
