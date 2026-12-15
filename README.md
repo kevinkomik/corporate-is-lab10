@@ -8,8 +8,8 @@ CRM для отдела продаж: Django-проект, подключённ�
 
 - Python 3.12, Django 5.1
 - PostgreSQL 16 (Docker Compose)
-- Django REST Framework
-- psycopg2-binary, django-environ, django-debug-toolbar
+- Django REST Framework + SimpleJWT
+- psycopg2-binary, django-environ, django-debug-toolbar, django-filter, Pillow
 
 ## Запуск в Docker
 
@@ -18,9 +18,11 @@ cp .env.example .env        # и заполнить SECRET_KEY, пароли
 docker compose up -d --build
 docker compose exec web python manage.py migrate
 docker compose exec web python manage.py createsuperuser
+docker compose exec web python manage.py setup_groups
 ```
 
 Сайт: http://localhost:8000/, admin panel: http://localhost:8000/admin/
+Почта (Mailpit): http://localhost:8025
 
 Для разработки (IDE, pre-commit) на хосте:
 
@@ -32,7 +34,68 @@ pre-commit install
 
 Ветки: `main` — релизы, `develop` — разработка, задачи — `feature/*` от `develop`.
 
+## Тесты и покрытие
+
+```
+docker compose exec web python manage.py test --settings=config.settings.test
+docker compose exec web coverage run manage.py test --settings=config.settings.test
+docker compose exec web coverage report
+```
+
+`config/settings/test.py` подменяет хешер паролей на быстрый MD5 — в тестах медленный
+PBKDF2 не нужен. Тестовый раннер сам подменяет почту на хранение в памяти, поэтому
+Mailpit для тестов не требуется.
+
+Покрытие (coverage report) — см. значение ниже.
+
+## Ответ на вопрос о счётчике промокода
+
+При отмене заказа `used_count` промокода **не уменьшается**. С точки зрения бизнеса это
+скорее правильно: счётчик отражает, сколько раз промокодом **воспользовались**, а не
+сколько заказов в итоге доехало. Иначе покупатель мог бы оформлять и отменять заказы
+и обходить лимит «2 использования». Если бы лимит считали по фактически оплаченным
+заказам, счётчик следовало бы уменьшать в `change_status` при переходе в «Отменён» —
+но тогда лимит перестаёт быть защитой от злоупотребления.
+
 ## REST API
+
+По умолчанию API закрыт: `DEFAULT_PERMISSION_CLASSES = IsAuthenticated`.
+Каталог разрешён явно (`AllowAny`). Анонимный запрос получает **401** (JWT-аутентификация
+первая в списке и возвращает `WWW-Authenticate: Bearer`), аутентифицированный без прав — **403**.
+
+| Метод | URL | Действие |
+|---|---|---|
+| POST | `/api/auth/token/` | получить пару access/refresh по логину и паролю |
+| POST | `/api/auth/token/refresh/` | обновить access по refresh |
+| GET | `/api/catalog/products/` | каталог (открыт, те же фильтры, что на витрине) |
+| GET | `/api/catalog/categories/` | категории (открыт) |
+| GET | `/api/cart/` | корзина текущего пользователя |
+| POST | `/api/cart/items/` | добавить товар (`{"product": 1, "quantity": 2}`) |
+| PATCH | `/api/cart/items/{product_id}/` | изменить количество |
+| DELETE | `/api/cart/items/{product_id}/` | убрать товар |
+| GET | `/api/orders/` | покупатель — свои заказы, менеджер — все |
+| POST | `/api/orders/` | оформить заказ из корзины |
+| POST | `/api/orders/{id}/cancel/` | отменить свой новый заказ |
+| POST | `/api/orders/{id}/status/` | сменить статус (только менеджер) |
+| GET | `/api/employees/` | сотрудники (нужно право `view_employee`) |
+
+Пример цепочки «токен → корзина → заказ»:
+
+```
+curl -s -X POST http://localhost:8000/api/auth/token/ \
+  -H "Content-Type: application/json" \
+  -d '{"username": "admin", "password": "<пароль>"}'
+```
+
+## Изменение поведения API (лаба №6)
+
+- API для анонимов теперь отвечает **401** вместо **403** (подключена JWT-аутентификация).
+- `/api/employees/` требует право `view_employee` — покупателю отдаёт 403
+  (`StrictDjangoModelPermissions`, потому что стандартный `DjangoModelPermissions`
+  не проверяет чтение).
+- Все списки API стали постраничными (`PAGE_SIZE = 20`) ещё в лабе №5.
+
+## Старый раздел (лабы №1–5)
 
 | Метод | URL | Действие |
 |---|---|---|
