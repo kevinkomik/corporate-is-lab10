@@ -89,11 +89,73 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod cp backups/shop.d
 docker compose -f docker-compose.prod.yml --env-file .env.prod exec db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists /tmp/restore.dump'
 ```
 
+## Фронтенд (React + TypeScript)
+
+Витрина на React живёт в `frontend/` того же репозитория: изменение API и интерфейса,
+который его использует, попадают в один Pull Request и один релиз.
+
+При разработке запросы идут так:
+
+```
+Браузер ── http://localhost:5173/… ──▶ frontend (Vite): index.html, модули React
+Браузер ── http://localhost:5173/api/… ──▶ Vite ──прокси──▶ web:8000 (Django)
+```
+
+Для браузера страница и API приходят с одного источника (`localhost:5173`), поэтому CORS не нужен.
+
+Запуск:
+
+```
+docker compose up -d frontend
+docker compose logs -f frontend          # дождаться «VITE … ready»
+curl -s "http://localhost:5173/api/catalog/products/?page=1" | head -c 200
+```
+
+Витрина: http://localhost:5173/ · Swagger UI: http://127.0.0.1:8000/api/docs/ ·
+схема OpenAPI: http://127.0.0.1:8000/api/schema/
+
+На компьютере (нужен Node.js 24) — для редактора и быстрых проверок:
+
+```
+cd frontend
+npm install
+npm run api:types     # перегенерировать src/api/schema.d.ts (Django должен быть запущен)
+npm run typecheck && npm run lint && npm test
+```
+
+Типы API не пишутся руками: их генерирует `openapi-typescript` из схемы drf-spectacular.
+`src/api/schema.d.ts` коммитится — без него не соберётся фронтенд, а изменения в нём
+на code review показывают, как изменился контракт API.
+
+`VITE_USE_POLLING=1` в `.env` нужен на Windows, если файлы проекта лежат вне файловой
+системы WSL2: события изменения файлов не доходят до контейнера, и Vite переходит на опрос.
+
+### Что умеет витрина
+
+- Каталог: дерево категорий, фильтры и сортировка в адресе (`/?category=books&ordering=-price`),
+  поиск с задержкой 300 мс, страницы, заготовки при загрузке, ошибка с кнопкой повтора.
+- Карточка товара: хлебные крошки по цепочке родителей категории, отзывы.
+- Предзагрузка карточки при наведении на название (`prefetchQuery`).
+- Подсказка при опечатке: если по запросу ничего не нашлось, API отдаёт `suggestion`
+  (похожий товар через `TrigramWordSimilarity`), а витрина показывает ссылку «Возможно, вы искали».
+- Задержка ввода — общий механизм для всех текстовых полей фильтра (поиск, цена от, цена до).
+
+### Схема API
+
+`manage.py spectacular --validate` показывает предупреждения только по корзине и заказам
+(их планируется исправить в лабораторной №9). По каталогу предупреждений нет — исправлены
+три неточности схемы:
+
+1. `in_stock`, `discount_percent`, `rating` — аннотации типов, иначе схема обещала строку.
+2. `Category.parent` — `allow_null=True`: у категории верхнего уровня родителя нет.
+3. `GET /api/catalog/products/{slug}/reviews/` — `many=True` и `pagination_class=None`:
+   действие отдаёт массив, а схема заворачивала его в постраничный ответ.
+
 ## Переменные окружения
 
 | Файл | Для чего | Переменные |
 |---|---|---|
-| `.env` (из `.env.example`) | окружение разработки | `SECRET_KEY`, `ALLOWED_HOSTS`, `POSTGRES_*`, `DATABASE_URL`, `EMAIL_*`, `JWT_*`, `LOG_LEVEL` |
+| `.env` (из `.env.example`) | окружение разработки | `SECRET_KEY`, `ALLOWED_HOSTS`, `POSTGRES_*`, `DATABASE_URL`, `EMAIL_*`, `JWT_*`, `LOG_LEVEL`, `CELERY_BROKER_URL`, `FRONTEND_HOST_PORT`, `VITE_USE_POLLING` |
 | `.env.prod` (из `.env.prod.example`) | прод-стенд | `APP_VERSION`, `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `POSTGRES_*`, `GUNICORN_WORKERS`, `LOG_LEVEL` |
 
 Оба файла в репозиторий не коммитятся; в репозитории только `.example`-версии.
@@ -140,6 +202,17 @@ docker compose exec web python manage.py test --settings=config.settings.test
 docker compose exec web coverage run manage.py test --settings=config.settings.test
 docker compose exec web coverage report
 ```
+
+Фронтенд (нужен Node.js 24):
+
+```
+cd frontend
+npm run typecheck && npm run lint && npm test
+```
+
+Vitest + Testing Library + MSW: **16 тестов** — разбор адреса в параметры запроса,
+дерево и цепочка категорий, каталог (загрузка, фильтры из адреса, сортировка, ошибка с
+повтором, подсказка при опечатке, задержка ввода), хлебные крошки, компонент из части 9.
 
 `config/settings/test.py` подменяет хешер паролей на быстрый MD5 — в тестах медленный
 PBKDF2 не нужен. Тестовый раннер сам подменяет почту на хранение в памяти, поэтому
