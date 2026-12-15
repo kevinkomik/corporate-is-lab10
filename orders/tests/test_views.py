@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from catalog.models import Category, Product
+from catalog.models import Category, Product, ProductVariant
 from orders.models import Order
 
 User = get_user_model()
@@ -20,7 +20,10 @@ class CheckoutViewTests(TestCase):
             slug="clean-code",
             sku="BK-1",
             price=Decimal("1000"),
-            stock=5,
+            stock=0,
+        )
+        cls.variant = ProductVariant.objects.create(
+            product=cls.book, name="Стандарт", sku="BK-1", price=Decimal("1000"), stock=5
         )
         cls.user = User.objects.create_user("buyer", password="pass12345", email="b@example.com")
 
@@ -30,7 +33,7 @@ class CheckoutViewTests(TestCase):
 
     def test_full_purchase(self):
         self.client.force_login(self.user)
-        self.client.post(reverse("cart:add", args=[self.book.pk]), {"quantity": 2})
+        self.client.post(reverse("cart:add", args=[self.variant.pk]), {"quantity": 2})
         response = self.client.post(
             reverse("orders:checkout"),
             {
@@ -57,6 +60,7 @@ class CheckoutViewTests(TestCase):
         order = Order.objects.get()
         self.assertRedirects(response, order.get_absolute_url())
         self.assertEqual(order.total, Decimal("2000"))
+        self.assertEqual(order.items.get().variant_name, "Стандарт")
 
     def test_customer_sees_only_own_orders(self):
         other = User.objects.create_user("other", password="pass12345")

@@ -1,28 +1,37 @@
-# Corporate IS — Django + PostgreSQL + DRF
+# Corporate IS — интернет-магазин на Django
 
-CRM для отдела продаж: Django-проект, подключённый к PostgreSQL (через Docker Compose), с REST API на Django REST Framework.
+Интернет-магазин (витрина) и CRM в одном проекте: каталог с полнотекстовым поиском,
+корзина, заказы с промокодами, личный кабинет, панель менеджера и REST API с JWT.
+Внутренняя часть — отделы и сотрудники (`employees`), учётные записи (`accounts`).
 
-Модели: `Department` (отделы) и `Employee` (сотрудники), связанные через ForeignKey.
+Запускается в двух режимах: **окружение разработки** (`docker-compose.yml`) и
+**прод-подобный стенд** (`docker-compose.prod.yml`: gunicorn + nginx + HTTPS).
 
 ## Стек
 
 - Python 3.12, Django 5.1
 - PostgreSQL 16 (Docker Compose)
 - Django REST Framework + SimpleJWT
+- Celery + Redis (фоновые письма)
+- gunicorn, nginx
 - psycopg2-binary, django-environ, django-debug-toolbar, django-filter, Pillow
 
-## Запуск в Docker
+## Запуск окружения разработки
 
 ```
 cp .env.example .env        # и заполнить SECRET_KEY, пароли
 docker compose up -d --build
 docker compose exec web python manage.py migrate
-docker compose exec web python manage.py createsuperuser
+docker compose exec web python manage.py seed_catalog --images
 docker compose exec web python manage.py setup_groups
+docker compose exec web python manage.py createsuperuser
 ```
 
-Сайт: http://localhost:8000/, admin panel: http://localhost:8000/admin/
+Сайт: http://127.0.0.1:8000/, admin panel: http://127.0.0.1:8000/admin/
 Почта (Mailpit): http://localhost:8025
+
+> Используйте `127.0.0.1`, а не `localhost`: стенд (см. ниже) отдаёт заголовок HSTS
+> на имя `localhost`, и браузер минуту будет открывать его только по HTTPS.
 
 Для разработки (IDE, pre-commit) на хосте:
 
@@ -32,7 +41,97 @@ pip install -r requirements/dev.txt
 pre-commit install
 ```
 
-Ветки: `main` — релизы, `develop` — разработка, задачи — `feature/*` от `develop`.
+## Запуск прод-подобного стенда
+
+Стенд — это отдельный набор контейнеров (`name: shop-prod`) со своей базой, статикой и
+media. Наружу открыты только 80 и 443 у nginx; база и приложение доступны лишь внутри
+docker-сети.
+
+```
+cp .env.prod.example .env.prod      # заполнить SECRET_KEY и пароли
+mkdir -p nginx/certs                # сертификата в репозитории нет — он секрет
+openssl req -x509 -nodes -newkey rsa:2048 -days 365 \
+  -keyout nginx/certs/localhost.key -out nginx/certs/localhost.crt \
+  -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec web python manage.py seed_catalog --images
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec web python manage.py setup_groups
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec web python manage.py createsuperuser
+```
+
+Стенд: https://localhost/ (сертификат самоподписанный — браузер предупредит),
+проверка живости: https://localhost/healthz/, почта: http://localhost:8026
+
+Полезные команды:
+
+```
+docker compose -f docker-compose.prod.yml --env-file .env.prod ps -a
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec web python manage.py check --deploy
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec web python -c "import debug_toolbar"   # ModuleNotFoundError
+docker compose -f docker-compose.prod.yml --env-file .env.prod logs web --tail 20
+```
+
+Откат на предыдущую версию (образ уже собран, ничего не пересобирается):
+
+```
+# в .env.prod поставить APP_VERSION=1.0.0
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --no-build
+```
+
+Резервная копия и восстановление:
+
+```
+mkdir backups
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/shop.dump'
+docker compose -f docker-compose.prod.yml --env-file .env.prod cp db:/tmp/shop.dump backups/shop.dump
+docker compose -f docker-compose.prod.yml --env-file .env.prod cp backups/shop.dump db:/tmp/restore.dump
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists /tmp/restore.dump'
+```
+
+## Переменные окружения
+
+| Файл | Для чего | Переменные |
+|---|---|---|
+| `.env` (из `.env.example`) | окружение разработки | `SECRET_KEY`, `ALLOWED_HOSTS`, `POSTGRES_*`, `DATABASE_URL`, `EMAIL_*`, `JWT_*`, `LOG_LEVEL` |
+| `.env.prod` (из `.env.prod.example`) | прод-стенд | `APP_VERSION`, `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `POSTGRES_*`, `GUNICORN_WORKERS`, `LOG_LEVEL` |
+
+Оба файла в репозиторий не коммитятся; в репозитории только `.example`-версии.
+
+## Доработки контрольной точки №1
+
+Номер в списке группы — **N = 9**, поэтому по формуле из задания
+(первая: `(N mod 12) + 1 = 10`, вторая: `((N + 5) mod 12) + 1 = 3`) сделаны доработки **10** и **3**.
+Обе выпущены в релизе **1.1.0**.
+
+### Доработка 10. Фоновая отправка писем через Celery
+
+- Сервисы `redis` (брокер) и `worker` (`celery -A config worker`) — **в обоих** compose-файлах.
+- `orders/tasks.py`: `send_order_placed_task` и `send_status_changed_task` с `autoretry_for=(OSError,)`,
+  `retry_backoff=True`, `max_retries=5` — при недоступном SMTP задача повторяется с растущей паузой.
+- Постановка задачи — через `transaction.on_commit(... .delay())`: откат транзакции не отправляет письмо.
+- Ошибка SMTP логируется (`orders.notifications`) и пробрасывается, чтобы сработал повтор.
+- В тестах `CELERY_TASK_ALWAYS_EAGER = True` — синхронно, без брокера.
+- *Приёмка:* при остановленном Mailpit заказ оформляется сразу, письмо приходит после его запуска;
+  в `docker compose logs worker` видно отправку.
+
+### Доработка 3. Варианты товара
+
+- `catalog.ProductVariant`: артикул, цена и остаток у каждого варианта; уникальна пара «товар + название».
+- В корзину и заказ кладётся **вариант**: `CartItem.variant`, `OrderItem.variant` + снимок `variant_name`.
+- Остатки списываются и возвращаются по варианту в той же транзакции (`select_for_update` по `pk`).
+- `Product.stock` — агрегат по активным вариантам (для фильтра «в наличии» и карточки каталога).
+- Варианты редактируются inline в админке товара (`ProductVariantInline`).
+- *Приёмка:* нельзя купить больше остатка конкретного варианта, когда у других вариантов товар есть;
+  снимок в позиции заказа содержит название варианта; варианты редактируются inline.
+
+## Демонстрационные учётные записи
+
+| Роль | Логин | Пароль | Что может |
+|---|---|---|---|
+| Администратор | `admin` | `admin12345` | всё, суперпользователь |
+| Менеджер магазина | `manager` | `manager12345` | заказы и промокоды, товары и отзывы; `is_staff`, группа «Менеджеры магазина», привязан к карточке сотрудника |
+| Покупатель | регистрируется на сайте | — | каталог, корзина, заказы, отзывы |
 
 ## Тесты и покрытие
 
@@ -46,13 +145,20 @@ docker compose exec web coverage report
 PBKDF2 не нужен. Тестовый раннер сам подменяет почту на хранение в памяти, поэтому
 Mailpit для тестов не требуется.
 
-**Текущее покрытие: 86 %** (30 тестов). Самый важный слой проверен лучше всего:
-`orders/services.py` — 96 %, `orders/models.py` — 96 %, `catalog/models.py` — 98 %.
+**Текущее покрытие: 86 %** (45 тестов). Самый важный слой проверен лучше всего:
+`orders/services.py` — 96 %, `orders/models.py` — 96 %, `catalog/models.py` — 90 %,
+`cart/services.py` — 94 %, `cart/models.py` — 94 %.
 Не покрыты: `seed_catalog` (0 % — демо-данные), ветки ошибок в `cart/views.py`,
 `orders/views.py` и `cart/api.py`, а также `orders/admin.py` (действия менеджера).
 
 Процент покрытия — не цель сам по себе: 100 % строк, выполненных без единой проверки
 результата, ничего не гарантируют.
+
+## Ветки и релизы
+
+`main` — только релизы (каждый с тегом), `develop` — разработка, задачи — `feature/*`
+от `develop`. Релизы выпускаются через `release/X.Y.Z`, срочные исправления — через
+`hotfix/X.Y.Z` от `main`. Журнал изменений — [CHANGELOG.md](CHANGELOG.md).
 
 ## Ответ на вопрос о счётчике промокода
 

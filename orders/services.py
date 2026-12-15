@@ -4,10 +4,10 @@ from decimal import Decimal
 from django.db import transaction
 from django.db.models import F
 
-from catalog.models import Product
+from catalog.models import Product, ProductVariant
 
 from .models import Order, OrderItem, OrderStatusLog, PromoCode
-from .notifications import send_order_placed, send_status_changed
+from .tasks import send_order_placed_task, send_status_changed_task
 
 logger = logging.getLogger(__name__)
 
@@ -44,22 +44,27 @@ def place_order(
     if delivery_method == Order.Delivery.COURIER and not address.strip():
         raise OrderError("Для доставки курьером укажите адрес.")
 
-    # Блокируем строки товаров до конца транзакции. Порядок по pk защищает от взаимоблокировок
-    products = {
-        p.pk: p
-        for p in Product.objects.select_for_update()
-        .filter(pk__in=[item.product_id for item in items])
+    # Блокируем строки вариантов до конца транзакции.
+    # Порядок по pk защищает от взаимоблокировок
+    variants = {
+        v.pk: v
+        for v in ProductVariant.objects.select_for_update()
+        .select_related("product")
+        .filter(pk__in=[item.variant_id for item in items])
         .order_by("pk")
     }
     for item in items:
-        product = products[item.product_id]
-        if not product.is_active:
-            raise OrderError(f"Товар «{product.name}» снят с продажи.")
-        if product.stock < item.quantity:
-            raise OrderError(f"Товара «{product.name}» осталось только {product.stock} шт.")
+        variant = variants[item.variant_id]
+        if not variant.is_active or not variant.product.is_active:
+            raise OrderError(f"Товар «{variant.product.name}» снят с продажи.")
+        if variant.stock < item.quantity:
+            raise OrderError(
+                f"«{variant.product.name}», вариант «{variant.name}»: "
+                f"осталось только {variant.stock} шт."
+            )
 
     promo = get_valid_promo(promo_code, lock=True) if promo_code.strip() else None
-    subtotal = sum(products[item.product_id].price * item.quantity for item in items)
+    subtotal = sum(variants[item.variant_id].price * item.quantity for item in items)
     discount = Decimal("0")
     if promo:
         discount = (subtotal * promo.discount_percent / 100).quantize(Decimal("0.01"))
@@ -82,15 +87,20 @@ def place_order(
     OrderItem.objects.bulk_create(
         OrderItem(
             order=order,
-            product=products[item.product_id],
-            product_name=products[item.product_id].name,
-            price=products[item.product_id].price,
+            product=variants[item.variant_id].product,
+            variant=variants[item.variant_id],
+            product_name=variants[item.variant_id].product.name,
+            variant_name=variants[item.variant_id].name,
+            price=variants[item.variant_id].price,
             quantity=item.quantity,
         )
         for item in items
     )
     for item in items:
-        Product.objects.filter(pk=item.product_id).update(stock=F("stock") - item.quantity)
+        ProductVariant.objects.filter(pk=item.variant_id).update(stock=F("stock") - item.quantity)
+    # Остаток товара — сумма остатков вариантов: обновляем после списания
+    for product_id in {variant.product_id for variant in variants.values()}:
+        Product.objects.get(pk=product_id).recalc_stock()
     if promo:
         PromoCode.objects.filter(pk=promo.pk).update(used_count=F("used_count") + 1)
 
@@ -99,8 +109,9 @@ def place_order(
     )
     cart.items.all().delete()
 
-    # Письмо уходит только после успешного COMMIT: если транзакция откатится, письма не будет
-    transaction.on_commit(lambda: send_order_placed(order.pk))
+    # Задача ставится в очередь только после успешного COMMIT: если транзакция откатится,
+    # письма не будет. Само письмо отправляет worker, а не веб-процесс
+    transaction.on_commit(lambda: send_order_placed_task.delay(order.pk))
     logger.info("Оформлен заказ №%s на сумму %s, покупатель %s", order.pk, order.total, user)
     return order
 
@@ -114,8 +125,13 @@ def change_status(order, new_status, *, by, comment=""):
             f"в «{Order.Status(new_status).label}»."
         )
     if new_status == Order.Status.CANCELLED:
-        for item in order.items.all():
-            Product.objects.filter(pk=item.product_id).update(stock=F("stock") + item.quantity)
+        items = list(order.items.all())
+        for item in items:
+            ProductVariant.objects.filter(pk=item.variant_id).update(
+                stock=F("stock") + item.quantity
+            )
+        for product_id in {item.product_id for item in items}:
+            Product.objects.get(pk=product_id).recalc_stock()
 
     old_status = order.status
     order.status = new_status
@@ -123,7 +139,7 @@ def change_status(order, new_status, *, by, comment=""):
     OrderStatusLog.objects.create(
         order=order, from_status=old_status, to_status=new_status, changed_by=by, comment=comment
     )
-    transaction.on_commit(lambda: send_status_changed(order.pk))
+    transaction.on_commit(lambda: send_status_changed_task.delay(order.pk))
     logger.info("Заказ №%s: %s → %s (%s)", order.pk, old_status, new_status, by)
     return order
 

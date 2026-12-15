@@ -13,8 +13,9 @@ def _send(order, template, subject):
     try:
         send_mail(subject, body, None, [order.email])
     except OSError:
-        # Заказ уже сохранён. Из-за недоступной почты не показываем покупателю ошибку 500
+        # Заказ уже сохранён. Логируем и пробрасываем дальше: задача Celery повторит попытку
         logger.exception("Не удалось отправить письмо по заказу №%s", order.pk)
+        raise
 
 
 def send_order_placed(order_id):

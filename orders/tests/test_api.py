@@ -6,7 +6,7 @@ from django.contrib.auth.models import Group
 from django.core.management import call_command
 from rest_framework.test import APITestCase
 
-from catalog.models import Category, Product
+from catalog.models import Category, Product, ProductVariant
 from orders.models import Order
 
 User = get_user_model()
@@ -22,7 +22,10 @@ class OrderApiTests(APITestCase):
             slug="clean-code",
             sku="BK-1",
             price=Decimal("1000"),
-            stock=5,
+            stock=0,
+        )
+        cls.variant = ProductVariant.objects.create(
+            product=cls.book, name="Стандарт", sku="BK-1", price=Decimal("1000"), stock=5
         )
         cls.buyer = User.objects.create_user("buyer", password="pass12345")
         cls.other = User.objects.create_user("other", password="pass12345")
@@ -32,7 +35,7 @@ class OrderApiTests(APITestCase):
 
     def buy(self, user):
         self.client.force_authenticate(user)
-        self.client.post("/api/cart/items/", {"product": self.book.pk, "quantity": 1})
+        self.client.post("/api/cart/items/", {"variant": self.variant.pk, "quantity": 1})
         response = self.client.post(
             "/api/orders/",
             {
@@ -54,8 +57,11 @@ class OrderApiTests(APITestCase):
             "/api/auth/token/", {"username": "buyer", "password": "pass12345"}
         ).data
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
-        cart = self.client.post("/api/cart/items/", {"product": self.book.pk, "quantity": 2}).data
+        cart = self.client.post(
+            "/api/cart/items/", {"variant": self.variant.pk, "quantity": 2}
+        ).data
         self.assertEqual(cart["total"], "2000.00")
+        self.assertEqual(cart["items"][0]["variant_name"], "Стандарт")
 
         response = self.client.post(
             "/api/orders/",
