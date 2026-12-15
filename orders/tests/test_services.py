@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core import mail
@@ -140,3 +141,13 @@ class OrderServiceTests(TestCase):
             change_status(order, Order.Status.DELIVERED, by=self.manager)  # пропустили «доставку»
         with self.assertRaises(OrderError):
             cancel_by_customer(order, self.user)  # заказ уже в работе
+
+    def test_email_failure_is_logged_and_order_is_kept(self):
+        """Почта недоступна: заказ всё равно создан, ошибка попала в лог (ветка except OSError)."""
+        add_to_cart(self.cart, self.book, 1)
+        with patch("orders.notifications.send_mail", side_effect=OSError("smtp down")):
+            with self.assertLogs("orders.notifications", level="ERROR"):
+                with self.captureOnCommitCallbacks(execute=True):
+                    order = self.order()
+        self.assertTrue(Order.objects.filter(pk=order.pk).exists())
+        self.assertEqual(mail.outbox, [])
