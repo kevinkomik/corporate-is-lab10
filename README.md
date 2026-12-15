@@ -12,6 +12,7 @@
 - Python 3.12, Django 5.1
 - PostgreSQL 16 (Docker Compose)
 - Django REST Framework + SimpleJWT
+- Celery + Redis (фоновые письма)
 - gunicorn, nginx
 - psycopg2-binary, django-environ, django-debug-toolbar, django-filter, Pillow
 
@@ -97,6 +98,33 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod exec db sh -c 'pg
 
 Оба файла в репозиторий не коммитятся; в репозитории только `.example`-версии.
 
+## Доработки контрольной точки №1
+
+Номер в списке группы — **N = 9**, поэтому по формуле из задания
+(первая: `(N mod 12) + 1 = 10`, вторая: `((N + 5) mod 12) + 1 = 3`) сделаны доработки **10** и **3**.
+Обе выпущены в релизе **1.1.0**.
+
+### Доработка 10. Фоновая отправка писем через Celery
+
+- Сервисы `redis` (брокер) и `worker` (`celery -A config worker`) — **в обоих** compose-файлах.
+- `orders/tasks.py`: `send_order_placed_task` и `send_status_changed_task` с `autoretry_for=(OSError,)`,
+  `retry_backoff=True`, `max_retries=5` — при недоступном SMTP задача повторяется с растущей паузой.
+- Постановка задачи — через `transaction.on_commit(... .delay())`: откат транзакции не отправляет письмо.
+- Ошибка SMTP логируется (`orders.notifications`) и пробрасывается, чтобы сработал повтор.
+- В тестах `CELERY_TASK_ALWAYS_EAGER = True` — синхронно, без брокера.
+- *Приёмка:* при остановленном Mailpit заказ оформляется сразу, письмо приходит после его запуска;
+  в `docker compose logs worker` видно отправку.
+
+### Доработка 3. Варианты товара
+
+- `catalog.ProductVariant`: артикул, цена и остаток у каждого варианта; уникальна пара «товар + название».
+- В корзину и заказ кладётся **вариант**: `CartItem.variant`, `OrderItem.variant` + снимок `variant_name`.
+- Остатки списываются и возвращаются по варианту в той же транзакции (`select_for_update` по `pk`).
+- `Product.stock` — агрегат по активным вариантам (для фильтра «в наличии» и карточки каталога).
+- Варианты редактируются inline в админке товара (`ProductVariantInline`).
+- *Приёмка:* нельзя купить больше остатка конкретного варианта, когда у других вариантов товар есть;
+  снимок в позиции заказа содержит название варианта; варианты редактируются inline.
+
 ## Демонстрационные учётные записи
 
 | Роль | Логин | Пароль | Что может |
@@ -117,8 +145,9 @@ docker compose exec web coverage report
 PBKDF2 не нужен. Тестовый раннер сам подменяет почту на хранение в памяти, поэтому
 Mailpit для тестов не требуется.
 
-**Текущее покрытие: 86 %** (32 теста). Самый важный слой проверен лучше всего:
-`orders/services.py` — 96 %, `orders/models.py` — 96 %, `catalog/models.py` — 98 %.
+**Текущее покрытие: 86 %** (45 тестов). Самый важный слой проверен лучше всего:
+`orders/services.py` — 96 %, `orders/models.py` — 96 %, `catalog/models.py` — 90 %,
+`cart/services.py` — 94 %, `cart/models.py` — 94 %.
 Не покрыты: `seed_catalog` (0 % — демо-данные), ветки ошибок в `cart/views.py`,
 `orders/views.py` и `cart/api.py`, а также `orders/admin.py` (действия менеджера).
 
