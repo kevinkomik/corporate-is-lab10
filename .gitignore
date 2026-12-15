@@ -11,3 +11,5 @@ staticfiles/
 .ruff_cache/
 .coverage
 htmlcov/
+pip-metadata-*/
+pip-unpack-*/
