@@ -11,3 +11,5 @@ media/
 staticfiles/
 nginx/certs/
 backups/
+# Django фронтенд не нужен, а node_modules раздувал бы контекст сборки
+frontend/
