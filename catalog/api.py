@@ -1,4 +1,5 @@
 from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import extend_schema
 from rest_framework import permissions, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -6,6 +7,7 @@ from rest_framework.routers import DefaultRouter
 
 from .filters import ProductFilter
 from .models import Category, Product, Review
+from .pagination import ProductPagination
 from .serializers import CategorySerializer, ProductSerializer, ReviewSerializer
 
 
@@ -23,6 +25,7 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
     lookup_field = "slug"
     filter_backends = [DjangoFilterBackend]
     filterset_class = ProductFilter
+    pagination_class = ProductPagination
 
     def get_queryset(self):
         return (
@@ -32,10 +35,17 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
             .order_by("-created_at")
         )
 
+    # Без явного responses drf-spectacular не угадывает, что GET отдаёт список: в схеме
+    # появлялся один объект. Без pagination_class=None он заворачивал список в PageNumberPagination,
+    # хотя действие отдаёт обычный массив и paginate_queryset не вызывает.
+    # Описания разделены по методам: иначе openapi-fetch видел union «массив или объект»
+    @extend_schema(methods=["GET"], responses={200: ReviewSerializer(many=True)})
+    @extend_schema(methods=["POST"], request=ReviewSerializer, responses={201: ReviewSerializer})
     @action(
         detail=True,
         methods=["get", "post"],
         permission_classes=[permissions.IsAuthenticatedOrReadOnly],
+        pagination_class=None,
     )
     def reviews(self, request, slug=None):
         product = self.get_object()

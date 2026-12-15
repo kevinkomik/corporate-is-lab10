@@ -8,3 +8,4 @@ Pillow==13.0.0
 gunicorn==26.2.0
 celery==5.7.0
 redis==8.2.1
+drf-spectacular==0.30.0
