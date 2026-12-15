@@ -36,6 +36,14 @@ class Cart(models.Model):
 class CartItem(models.Model):
     cart = models.ForeignKey(Cart, on_delete=models.CASCADE, related_name="items")
     product = models.ForeignKey("catalog.Product", on_delete=models.CASCADE, related_name="+")
+    variant = models.ForeignKey(
+        "catalog.ProductVariant",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Вариант",
+    )
     quantity = models.PositiveIntegerField("Количество", default=1)
 
     class Meta:
@@ -46,8 +54,8 @@ class CartItem(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.product} × {self.quantity}"
+        return f"{self.variant or self.product} × {self.quantity}"
 
     @property
     def total(self):
-        return self.product.price * self.quantity
+        return (self.variant.price if self.variant else self.product.price) * self.quantity
