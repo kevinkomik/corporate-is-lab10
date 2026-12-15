@@ -6,3 +6,16 @@ __pycache__/
 db.sqlite3
 .pytest_cache/
 .DS_Store
+media/
+staticfiles/
+.ruff_cache/
+.coverage
+htmlcov/
+pip-metadata-*/
+pip-unpack-*/
+pip-build-tracker-*/
+pip-ephem-wheel-cache-*/
+pip-install-*/
+.env.prod
+nginx/certs/
+backups/
