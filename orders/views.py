@@ -30,7 +30,7 @@ class CheckoutView(LoginRequiredMixin, FormView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["items"] = self.cart.items.select_related("product")
+        context["items"] = self.cart.items.select_related("variant__product")
         return context
 
     def form_valid(self, form):

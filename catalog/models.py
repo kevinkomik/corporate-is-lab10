@@ -127,14 +127,71 @@ class Product(models.Model):
         return reverse("catalog:product_detail", args=[self.slug])
 
     @property
-    def in_stock(self):
+    def in_stock(self) -> bool:
         return self.stock > 0
 
     @property
-    def discount_percent(self):
+    def discount_percent(self) -> int:
         if not self.old_price:
             return 0
         return round((1 - self.price / self.old_price) * 100)
+
+    def default_variant(self):
+        """Вариант, который подставляется, когда покупатель не выбирал: первый активный."""
+        variants = list(self.variants.all())
+        for variant in variants:
+            if variant.is_active:
+                return variant
+        return variants[0] if variants else None
+
+    def recalc_stock(self):
+        """Остаток товара — сумма остатков его активных вариантов (для каталога и фильтров)."""
+        total = sum(v.stock for v in self.variants.all() if v.is_active)
+        if total != self.stock:
+            self.stock = total
+            self.save(update_fields=["stock", "updated_at"])
+        return total
+
+
+class ProductVariant(models.Model):
+    """Вариант товара: размер, цвет, комплектация. Продаётся именно вариант."""
+
+    product = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name="variants", verbose_name="Товар"
+    )
+    name = models.CharField("Вариант", max_length=100)
+    sku = models.CharField("Артикул", max_length=32, unique=True)
+    price = models.DecimalField("Цена", max_digits=10, decimal_places=2)
+    stock = models.PositiveIntegerField("Остаток", default=0)
+    is_active = models.BooleanField("Активен", default=True)
+
+    class Meta:
+        ordering = ["product", "name"]
+        verbose_name = "вариант товара"
+        verbose_name_plural = "варианты товара"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["product", "name"], name="one_variant_name_per_product"
+            ),
+            models.CheckConstraint(condition=Q(price__gt=0), name="variant_price_positive"),
+        ]
+
+    def __str__(self):
+        return f"{self.product.name} — {self.name}"
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        self.product.recalc_stock()
+
+    def delete(self, *args, **kwargs):
+        product = self.product
+        result = super().delete(*args, **kwargs)
+        product.recalc_stock()
+        return result
+
+    @property
+    def in_stock(self) -> bool:
+        return self.stock > 0
 
 
 class Review(models.Model):

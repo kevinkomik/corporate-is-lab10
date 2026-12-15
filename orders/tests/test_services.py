@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from cart.models import Cart
 from cart.services import add_to_cart
-from catalog.models import Category, Product
+from catalog.models import Category, Product, ProductVariant
 from orders.models import Order, PromoCode
 from orders.services import OrderError, cancel_by_customer, change_status, place_order
 
@@ -33,7 +33,10 @@ class OrderServiceTests(TestCase):
             slug="clean-code",
             sku="BK-1",
             price=Decimal("1000"),
-            stock=5,
+            stock=0,
+        )
+        cls.book_variant = ProductVariant.objects.create(
+            product=cls.book, name="Стандарт", sku="BK-1", price=Decimal("1000"), stock=5
         )
         cls.pen = Product.objects.create(
             category=category,
@@ -41,7 +44,10 @@ class OrderServiceTests(TestCase):
             slug="pen",
             sku="PN-1",
             price=Decimal("100"),
-            stock=1,
+            stock=0,
+        )
+        cls.pen_variant = ProductVariant.objects.create(
+            product=cls.pen, name="Стандарт", sku="PN-1", price=Decimal("100"), stock=1
         )
         cls.user = User.objects.create_user("buyer", password="pass12345")
         cls.manager = User.objects.create_user("manager", password="pass12345")
@@ -53,30 +59,31 @@ class OrderServiceTests(TestCase):
         return place_order(user=self.user, cart=self.cart, **{**CUSTOMER, **extra})
 
     def test_place_order_takes_stock_and_freezes_price(self):
-        add_to_cart(self.cart, self.book, 2)
+        add_to_cart(self.cart, self.book_variant, 2)
         order = self.order()
 
+        self.book_variant.refresh_from_db()
+        self.assertEqual(self.book_variant.stock, 3)
         self.book.refresh_from_db()
-        self.assertEqual(self.book.stock, 3)
+        self.assertEqual(self.book.stock, 3)  # агрегат по вариантам
         self.assertEqual(order.total, Decimal("2000"))
         self.assertFalse(self.cart.items.exists())
 
-        self.book.price = Decimal("9999")
-        self.book.save()
+        self.book_variant.price = Decimal("9999")
+        self.book_variant.save()
         self.assertEqual(order.items.get().price, Decimal("1000"))
 
     def test_not_enough_stock_rolls_back_everything(self):
-        add_to_cart(self.cart, self.book, 2)
-        add_to_cart(self.cart, self.pen, 1)
-        Product.objects.filter(pk=self.pen.pk).update(
-            stock=0
-        )  # пока покупатель думал, ручку купили
+        add_to_cart(self.cart, self.book_variant, 2)
+        add_to_cart(self.cart, self.pen_variant, 1)
+        # пока покупатель думал, ручку купили
+        ProductVariant.objects.filter(pk=self.pen_variant.pk).update(stock=0)
 
         with self.assertRaisesMessage(OrderError, "Ручка"):
             self.order()
 
-        self.book.refresh_from_db()
-        self.assertEqual(self.book.stock, 5)
+        self.book_variant.refresh_from_db()
+        self.assertEqual(self.book_variant.stock, 5)
         self.assertFalse(Order.objects.exists())
         self.assertEqual(self.cart.items.count(), 2)
 
@@ -88,7 +95,7 @@ class OrderServiceTests(TestCase):
             valid_from=now - timedelta(days=1),
             valid_until=now + timedelta(days=1),
         )
-        add_to_cart(self.cart, self.book, 2)
+        add_to_cart(self.cart, self.book_variant, 2)
         order = self.order(
             promo_code="STUDENT10",
             delivery_method=Order.Delivery.COURIER,
@@ -109,12 +116,12 @@ class OrderServiceTests(TestCase):
             valid_from=now - timedelta(days=10),
             valid_until=now - timedelta(days=1),
         )
-        add_to_cart(self.cart, self.book, 1)
+        add_to_cart(self.cart, self.book_variant, 1)
         with self.assertRaises(OrderError):
             self.order(promo_code="old")
 
     def test_email_is_sent_after_commit(self):
-        add_to_cart(self.cart, self.book, 1)
+        add_to_cart(self.cart, self.book_variant, 1)
         with self.captureOnCommitCallbacks(execute=True):
             order = self.order()
         self.assertEqual(len(mail.outbox), 1)
@@ -122,10 +129,12 @@ class OrderServiceTests(TestCase):
         self.assertEqual(mail.outbox[0].to, ["anna@example.com"])
 
     def test_cancel_returns_stock_and_writes_history(self):
-        add_to_cart(self.cart, self.book, 2)
+        add_to_cart(self.cart, self.book_variant, 2)
         order = self.order()
         cancel_by_customer(order, self.user)
 
+        self.book_variant.refresh_from_db()
+        self.assertEqual(self.book_variant.stock, 5)
         self.book.refresh_from_db()
         self.assertEqual(self.book.stock, 5)
         self.assertEqual(
@@ -134,7 +143,7 @@ class OrderServiceTests(TestCase):
         )
 
     def test_status_workflow(self):
-        add_to_cart(self.cart, self.book, 1)
+        add_to_cart(self.cart, self.book_variant, 1)
         order = self.order()
         change_status(order, Order.Status.CONFIRMED, by=self.manager)
         with self.assertRaises(OrderError):
@@ -144,7 +153,7 @@ class OrderServiceTests(TestCase):
 
     def test_email_failure_is_logged_and_order_is_kept(self):
         """Почта недоступна: заказ всё равно создан, ошибка попала в лог (ветка except OSError)."""
-        add_to_cart(self.cart, self.book, 1)
+        add_to_cart(self.cart, self.book_variant, 1)
         with patch("orders.notifications.send_mail", side_effect=OSError("smtp down")):
             with self.assertLogs("orders.notifications", level="ERROR"):
                 with self.captureOnCommitCallbacks(execute=True):

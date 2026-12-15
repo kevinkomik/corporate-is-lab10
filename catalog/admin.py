@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.utils.html import format_html
 
-from .models import Category, Product, Review
+from .models import Category, Product, ProductVariant, Review
 
 
 @admin.register(Category)
@@ -13,16 +13,36 @@ class CategoryAdmin(admin.ModelAdmin):
     prepopulated_fields = {"slug": ("name",)}
 
 
+class ProductVariantInline(admin.TabularInline):
+    """Варианты редактируются прямо в карточке товара."""
+
+    model = ProductVariant
+    extra = 1
+    fields = ("name", "sku", "price", "stock", "is_active")
+    show_change_link = True
+
+
+@admin.register(ProductVariant)
+class ProductVariantAdmin(admin.ModelAdmin):
+    list_display = ("name", "product", "sku", "price", "stock", "is_active")
+    list_filter = ("is_active", "product__category")
+    list_select_related = ("product",)
+    search_fields = ("name", "sku", "product__name")
+    autocomplete_fields = ("product",)
+
+
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
     list_display = ("name", "sku", "category", "price", "old_price", "stock", "is_active")
-    list_editable = ("price", "stock", "is_active")
+    # stock — сумма остатков вариантов, поэтому в списке он только для чтения
+    list_editable = ("price", "is_active")
     list_filter = ("is_active", "category")
     list_select_related = ("category",)
     search_fields = ("name", "sku")
     prepopulated_fields = {"slug": ("name",)}
     readonly_fields = ("image_preview", "created_at", "updated_at")
     autocomplete_fields = ("category",)
+    inlines = [ProductVariantInline]
 
     @admin.display(description="Превью")
     def image_preview(self, product):

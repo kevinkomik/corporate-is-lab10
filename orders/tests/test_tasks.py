@@ -8,7 +8,7 @@ from django.test import TestCase
 
 from cart.models import Cart
 from cart.services import add_to_cart
-from catalog.models import Category, Product
+from catalog.models import Category, Product, ProductVariant
 from orders.models import Order
 from orders.services import change_status, place_order
 from orders.tasks import send_order_placed_task, send_status_changed_task
@@ -33,7 +33,10 @@ class CeleryEmailTests(TestCase):
             slug="clean-code",
             sku="BK-1",
             price=Decimal("1000"),
-            stock=5,
+            stock=0,
+        )
+        cls.variant = ProductVariant.objects.create(
+            product=cls.book, name="Стандарт", sku="BK-1", price=Decimal("1000"), stock=5
         )
         cls.user = User.objects.create_user("buyer", password="pass12345")
         cls.manager = User.objects.create_user("manager", password="pass12345")
@@ -42,7 +45,7 @@ class CeleryEmailTests(TestCase):
         self.cart = Cart.objects.create(user=self.user)
 
     def order(self):
-        add_to_cart(self.cart, self.book, 1)
+        add_to_cart(self.cart, self.variant, 1)
         return place_order(user=self.user, cart=self.cart, **CUSTOMER)
 
     def test_tasks_are_configured_for_retries(self):
@@ -70,7 +73,7 @@ class CeleryEmailTests(TestCase):
 
     def test_no_email_when_transaction_rolls_back(self):
         """Негативный сценарий: откат транзакции — задача в очередь не попадает."""
-        add_to_cart(self.cart, self.book, 1)
+        add_to_cart(self.cart, self.variant, 1)
         with self.assertRaises(RuntimeError), transaction.atomic():
             place_order(user=self.user, cart=self.cart, **CUSTOMER)
             raise RuntimeError("откат транзакции")

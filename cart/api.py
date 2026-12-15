@@ -5,15 +5,17 @@ from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from catalog.models import Product
+from catalog.models import ProductVariant
 
 from .services import add_to_cart, get_cart, set_quantity
 
 
 class CartItemSerializer(serializers.Serializer):
-    product_id = serializers.IntegerField(source="product.pk")
-    name = serializers.CharField(source="product.name")
-    price = serializers.DecimalField(source="product.price", max_digits=10, decimal_places=2)
+    variant_id = serializers.IntegerField(source="variant.pk")
+    product_id = serializers.IntegerField(source="variant.product.pk")
+    name = serializers.CharField(source="variant.product.name")
+    variant_name = serializers.CharField(source="variant.name")
+    price = serializers.DecimalField(source="variant.price", max_digits=10, decimal_places=2)
     quantity = serializers.IntegerField()
     total = serializers.DecimalField(max_digits=12, decimal_places=2)
 
@@ -25,7 +27,9 @@ class CartSerializer(serializers.Serializer):
 
 
 class AddItemSerializer(serializers.Serializer):
-    product = serializers.PrimaryKeyRelatedField(queryset=Product.objects.active())
+    variant = serializers.PrimaryKeyRelatedField(
+        queryset=ProductVariant.objects.filter(is_active=True)
+    )
     quantity = serializers.IntegerField(min_value=1, default=1)
 
 
@@ -34,7 +38,7 @@ class QuantitySerializer(serializers.Serializer):
 
 
 def cart_response(cart):
-    cart = type(cart).objects.prefetch_related("items__product").get(pk=cart.pk)
+    cart = type(cart).objects.prefetch_related("items__variant__product").get(pk=cart.pk)
     return Response(CartSerializer(cart).data)
 
 
@@ -49,31 +53,31 @@ class CartItemsView(APIView):
         serializer.is_valid(raise_exception=True)
         cart = get_cart(request, create=True)
         add_to_cart(
-            cart, serializer.validated_data["product"], serializer.validated_data["quantity"]
+            cart, serializer.validated_data["variant"], serializer.validated_data["quantity"]
         )
         return cart_response(cart)
 
 
 class CartItemDetailView(APIView):
-    def patch(self, request, product_id):
+    def patch(self, request, variant_id):
         serializer = QuantitySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         cart = get_cart(request, create=True)
-        product = get_object_or_404(Product, pk=product_id)
+        variant = get_object_or_404(ProductVariant, pk=variant_id)
         try:
-            set_quantity(cart, product, serializer.validated_data["quantity"])
+            set_quantity(cart, variant, serializer.validated_data["quantity"])
         except DjangoValidationError as error:
             raise serializers.ValidationError(error.messages) from error
         return cart_response(cart)
 
-    def delete(self, request, product_id):
+    def delete(self, request, variant_id):
         cart = get_cart(request, create=True)
-        cart.items.filter(product_id=product_id).delete()
+        cart.items.filter(variant_id=variant_id).delete()
         return cart_response(cart)
 
 
 urlpatterns = [
     path("cart/", CartView.as_view(), name="api-cart"),
     path("cart/items/", CartItemsView.as_view(), name="api-cart-items"),
-    path("cart/items/<int:product_id>/", CartItemDetailView.as_view(), name="api-cart-item"),
+    path("cart/items/<int:variant_id>/", CartItemDetailView.as_view(), name="api-cart-item"),
 ]
