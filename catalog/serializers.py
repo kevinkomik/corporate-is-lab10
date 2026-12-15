@@ -4,7 +4,9 @@ from .models import Category, Product, ProductVariant, Review
 
 
 class CategorySerializer(serializers.ModelSerializer):
-    parent = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    # allow_null=True: у категории верхнего уровня parent пустой, и схема должна
+    # говорить "string | null", иначе TypeScript запретит сравнивать с null
+    parent = serializers.SlugRelatedField(slug_field="slug", read_only=True, allow_null=True)
 
     class Meta:
         model = Category
