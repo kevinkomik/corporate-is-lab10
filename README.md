@@ -72,12 +72,38 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod exec web python -
 docker compose -f docker-compose.prod.yml --env-file .env.prod logs web --tail 20
 ```
 
-Откат на предыдущую версию (образ уже собран, ничего не пересобирается):
+Откат на предыдущую версию. С версии 1.2.0 инфраструктура версионируется вместе с кодом:
+у сервиса `nginx` собственный образ `shop-nginx:<версия>`, поэтому одной смены `APP_VERSION`
+недостаточно — нужен и compose-файл той версии:
 
 ```
-# в .env.prod поставить APP_VERSION=1.0.0
+git checkout v1.1.0
+APP_VERSION=1.1.0 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+curl -sk https://localhost/healthz/          # 1.1.0
+```
+
+Обратно — так же, по тегу:
+
+```
+git checkout v1.2.0
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --no-build
 ```
+
+Если образа нужной версии на компьютере нет, вместо `--no-build` нужен `--build`.
+
+Почему нельзя откатиться одной переменной: compose-файл от 1.2.0 ищет `shop-nginx:1.1.0`,
+которого никогда не было. Compose не отказывается целиком — контейнер `web` он уже
+пересоздаёт на `shop-web:1.1.0`, а `nginx` создать не может:
+
+```
+Container shop-prod-nginx-1  Error response from daemon: No such image: shop-nginx:1.1.0
+```
+
+Стенд остаётся в промежуточном состоянии: старый nginx удалён, сайт отвечает
+`502 Bad Gateway`. Возврат — `up -d --no-build` без переопределения версии.
+
+Второе условие безопасного отката — миграции: если новая версия изменила схему базы
+несовместимо со старым кодом, откат кода без отката базы сломает сайт. В 1.2.0 миграций нет.
 
 Резервная копия и восстановление:
 
