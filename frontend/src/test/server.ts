@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { categories, makePage, makeProduct } from './fixtures'
+import { categories, makeCart, makePage, makeProduct } from './fixtures'
 
 export const handlers = [
   http.get('*/api/catalog/categories/', () => HttpResponse.json(categories)),
@@ -12,6 +12,11 @@ export const handlers = [
       ]),
     ),
   ),
+  // Гость: без токенов /api/auth/me/ отвечает 401, корзина на сервере пустая
+  http.get('*/api/auth/me/', () =>
+    HttpResponse.json({ detail: 'Учётные данные не были предоставлены.' }, { status: 401 }),
+  ),
+  http.get('*/api/cart/', () => HttpResponse.json(makeCart())),
 ]
 
 export const server = setupServer(...handlers)

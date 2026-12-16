@@ -7,7 +7,7 @@ from django.db.models import F
 from catalog.models import Product, ProductVariant
 
 from .models import Order, OrderItem, OrderStatusLog, PromoCode
-from .tasks import send_order_placed_task, send_status_changed_task
+from .tasks import enqueue, send_order_placed_task, send_status_changed_task
 
 logger = logging.getLogger(__name__)
 
@@ -111,7 +111,7 @@ def place_order(
 
     # Задача ставится в очередь только после успешного COMMIT: если транзакция откатится,
     # письма не будет. Само письмо отправляет worker, а не веб-процесс
-    transaction.on_commit(lambda: send_order_placed_task.delay(order.pk))
+    transaction.on_commit(lambda: enqueue(send_order_placed_task, order.pk))
     logger.info("Оформлен заказ №%s на сумму %s, покупатель %s", order.pk, order.total, user)
     return order
 
@@ -124,6 +124,9 @@ def change_status(order, new_status, *, by, comment=""):
             f"Заказ №{order.pk}: нельзя перейти из «{order.get_status_display()}» "
             f"в «{Order.Status(new_status).label}»."
         )
+    # Причина отмены обязательна: она попадает в историю статусов и видна покупателю
+    if new_status == Order.Status.CANCELLED and not comment.strip():
+        raise OrderError("Для отмены заказа укажите причину.")
     if new_status == Order.Status.CANCELLED:
         items = list(order.items.all())
         for item in items:
@@ -139,7 +142,7 @@ def change_status(order, new_status, *, by, comment=""):
     OrderStatusLog.objects.create(
         order=order, from_status=old_status, to_status=new_status, changed_by=by, comment=comment
     )
-    transaction.on_commit(lambda: send_status_changed_task.delay(order.pk))
+    transaction.on_commit(lambda: enqueue(send_status_changed_task, order.pk))
     logger.info("Заказ №%s: %s → %s (%s)", order.pk, old_status, new_status, by)
     return order
 

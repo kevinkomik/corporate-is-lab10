@@ -1,13 +1,17 @@
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useParams } from 'react-router'
 import { productQuery } from '../api/queries'
+import { meQuery } from '../auth/session'
+import AddToCartButton from '../components/AddToCartButton'
 import Breadcrumbs from '../components/Breadcrumbs'
+import ReviewForm from '../components/ReviewForm'
 import Reviews from '../components/Reviews'
 import { formatPrice } from '../lib/format'
 
 export default function ProductPage() {
   const { slug } = useParams() as { slug: string }
   const { data: product } = useSuspenseQuery(productQuery(slug))
+  const { data: me } = useQuery(meQuery())
 
   return (
     <article className="details">
@@ -22,9 +26,22 @@ export default function ProductPage() {
       <p className={product.in_stock ? 'muted' : 'error'}>
         {product.in_stock ? `В наличии: ${product.stock} шт.` : 'Нет в наличии'}
       </p>
+
+      <div className="variants">
+        {product.variants.map((variant) => (
+          <div key={variant.id} className="variant-row">
+            <span className="name">{variant.name}</span>
+            <span>{formatPrice(variant.price)}</span>
+            <span className="muted">{variant.in_stock ? `${variant.stock} шт.` : 'нет'}</span>
+            {variant.is_active && <AddToCartButton product={product} variant={variant} />}
+          </div>
+        ))}
+      </div>
+
       <p>{product.description}</p>
       <h2>Отзывы ({product.reviews_count})</h2>
       <Reviews slug={slug} />
+      {me && <ReviewForm slug={slug} />}
     </article>
   )
 }
