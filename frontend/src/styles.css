@@ -266,3 +266,175 @@ button:disabled {
 .suggestion {
   margin: 0 0 16px;
 }
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-left: auto;
+  color: white;
+}
+
+.nav a.active {
+  font-weight: bold;
+  text-decoration: underline;
+}
+
+.narrow {
+  max-width: 620px;
+}
+
+.form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.form label.inline {
+  flex-direction: row;
+  align-items: center;
+}
+
+.form fieldset {
+  margin: 0 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.form .error {
+  margin: -4px 0 8px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table td {
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.table.stale {
+  opacity: 0.6;
+}
+
+.qty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qty button {
+  padding: 2px 10px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.actions button {
+  padding: 4px 10px;
+}
+
+button.secondary {
+  color: var(--text);
+  background: #eaeef2;
+}
+
+.button {
+  display: inline-block;
+  padding: 8px 16px;
+  color: white;
+  background: var(--accent);
+  border-radius: 6px;
+  text-decoration: none;
+}
+
+.success {
+  padding: 12px;
+  background: #dafbe1;
+  border: 1px solid var(--success);
+  border-radius: 8px;
+}
+
+.small {
+  font-size: 13px;
+}
+
+.variants {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+  max-width: 560px;
+}
+
+.variant-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.variant-row .name {
+  flex: 1;
+}
+
+.stars {
+  display: flex;
+  gap: 2px;
+}
+
+.star {
+  padding: 2px 6px;
+  background: none;
+  color: var(--border);
+  font-size: 24px;
+  line-height: 1;
+}
+
+.star.active {
+  color: #e3b341;
+}
+
+.star:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(31 35 40 / 45%);
+}
+
+.modal {
+  width: min(480px, 90vw);
+  padding: 20px;
+  background: var(--surface);
+  border-radius: 8px;
+}
+
+.modal h2 {
+  margin-top: 0;
+  font-size: 18px;
+}
+
+.modal label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.modal .actions {
+  margin-top: 16px;
+}

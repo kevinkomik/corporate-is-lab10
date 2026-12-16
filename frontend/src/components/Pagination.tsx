@@ -1,11 +1,17 @@
 import { Link, useSearchParams } from 'react-router'
 
-const PAGE_SIZE = 20
-
-export default function Pagination({ count }: { count: number }) {
+export default function Pagination({
+  count,
+  basePath = '/',
+  pageSize = 20,
+}: {
+  count: number
+  basePath?: string
+  pageSize?: number
+}) {
   const [searchParams] = useSearchParams()
   const page = Number(searchParams.get('page') ?? '1')
-  const pages = Math.ceil(count / PAGE_SIZE)
+  const pages = Math.ceil(count / pageSize)
   if (pages <= 1) return null
 
   function hrefFor(target: number) {
@@ -13,7 +19,7 @@ export default function Pagination({ count }: { count: number }) {
     if (target === 1) next.delete('page')
     else next.set('page', String(target))
     const search = next.toString()
-    return search ? `/?${search}` : '/'
+    return search ? `${basePath}?${search}` : basePath
   }
 
   return (
