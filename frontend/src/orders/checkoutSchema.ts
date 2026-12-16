@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '../lib/zod'
 
 // Повторяет правила сервера (orders/validators.py, services.place_order).
 // Это удобство для покупателя, а проверяет всё равно сервер

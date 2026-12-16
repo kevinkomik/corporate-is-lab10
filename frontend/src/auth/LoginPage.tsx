@@ -1,8 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { z } from 'zod'
 import { applyServerErrors } from '../lib/serverErrors'
+import { z } from '../lib/zod'
 import { login } from './session'
 
 const schema = z.object({
