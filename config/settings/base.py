@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     "django.contrib.postgres",
     "rest_framework",
     "django_filters",
+    "drf_spectacular",
     "employees",
     "accounts",
     "catalog",
@@ -132,6 +133,18 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 20,
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Магазин: REST API",
+    "VERSION": "1.2.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    # Отдельные типы для запроса и ответа: у ответа есть поля только для чтения
+    "COMPONENT_SPLIT_REQUEST": True,
+    # Один набор статусов заказа используется и как from_status, и как to_status:
+    # без этого drf-spectacular заводит два перечисления с разными именами
+    "ENUM_NAME_OVERRIDES": {"OrderStatusEnum": "orders.models.Order.Status"},
 }
 
 SIMPLE_JWT = {

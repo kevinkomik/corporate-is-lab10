@@ -89,11 +89,159 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod cp backups/shop.d
 docker compose -f docker-compose.prod.yml --env-file .env.prod exec db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists /tmp/restore.dump'
 ```
 
+## Фронтенд на стенде
+
+На стенде nginx отдаёт собранный React на всех адресах, кроме `/api/`, `/admin/`,
+`/healthz/`, `/static/` и `/media/`. Витрина на шаблонах Django на стенде больше не
+открывается — интерфейс покупателя теперь React. Адреса совпадают с прежними (`/cart`,
+`/orders/5`), поэтому ссылки в письмах о заказе ведут на страницы SPA.
+
+У релиза два образа одной версии: `shop-web:<версия>` (Django) и `shop-nginx:<версия>`
+(nginx + сборка React + конфигурация). Откат через `APP_VERSION` откатывает обе половины сразу.
+
+`frontend/Dockerfile` — многоэтапная сборка: на `node:24-slim` выполняется `npm ci` и
+`npm run build`, в итоговый образ на `nginx:1.29-alpine` копируется только `dist`.
+Конфигурация nginx лежит внутри образа — версия конфигурации совпадает с версией фронтенда.
+Свой список исключений — `frontend/Dockerfile.dockerignore`: корневой `.dockerignore`
+исключает `frontend/` целиком (он для образа Django).
+
+```
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+docker images | grep shop-          # shop-web и shop-nginx одной версии
+```
+
+### Кэширование и заголовки безопасности
+
+| Что | Заголовок | Почему |
+|---|---|---|
+| `/assets/*` (с хешем в имени) | `Cache-Control: public, max-age=31536000, immutable` | файл с таким именем не изменится никогда; несуществующий файл отдаёт честный 404, а не `index.html` |
+| `index.html` и адреса SPA | `Cache-Control: no-cache` | иначе после релиза браузер возьмёт старую страницу со ссылками на удалённые файлы |
+
+Заголовки безопасности (`Content-Security-Policy`, `X-Frame-Options: DENY`,
+`X-Content-Type-Options: nosniff`, `Referrer-Policy`) заданы **только у SPA**: у проксируемых
+ответов Django свои, и дублирования нет. CSP — `default-src 'self'` без `unsafe-inline`
+и `unsafe-eval`.
+
+Строгая CSP сразу нашла библиотеку, которая выполняет код из строк: Zod 4 проверяет,
+можно ли компилировать схемы через `new Function`. Ослаблять CSP не нужно —
+в `frontend/src/lib/zod.ts` стоит `z.config({ jitless: true })`, и все схемы импортируют `z`
+оттуда. Настройка вынесена в отдельный модуль, иначе Zod попал бы в основной файл
+и разбиение кода потеряло бы смысл.
+
+### Разбиение кода
+
+| | До | После |
+|---|---|---|
+| основной файл | 518.01 kB (gzip 160.27) | 382.73 kB (gzip 120.35) |
+| Zod + React Hook Form | в основном файле | `zod-*.js` (124 kB) + `ReviewForm-*.js`, только со страницами форм |
+| раздел менеджера | отдельный файл | отдельный файл |
+
+Ленивыми стали маршруты входа, регистрации, оформления, кабинета, заказа и менеджера, а также
+форма отзыва. Каталог и карточка товара остались в основном файле: это первое, что видит любой
+посетитель, и задерживать их загрузку отдельным файлом не нужно.
+
+Замер: `ANALYZE=1 npm run build` (пишет `dist/stats.html` и `dist/stats.json`), затем
+`npm run analyze:bundle` — печатает модули основного файла по размеру. Три самых больших:
+`react-dom` (517 kB), `react-router` (175 kB суммарно), `react` (16 kB) — это каркас, без него
+не работает ничего, поэтому дальше дробить нечего; реальный выигрыш дали формы и раздел менеджера.
+
+### Предзагрузка ленивых страниц
+
+`src/lib/prefetch.ts` заранее загружает код страницы при наведении или фокусе на ссылке
+(«Войти», «Оформить заказ») — переход становится мгновенным, а каталог по-прежнему не тянет
+формы при первой загрузке.
+
+### Проверка живости nginx
+
+У сервиса `nginx` в `docker-compose.prod.yml` есть healthcheck: он запрашивает `/healthz/`
+через сам nginx, то есть проверяет всю цепочку — nginx, gunicorn и базу. Запрос идёт на
+`127.0.0.1` с явным `Host: localhost`: `localhost` внутри контейнера резолвится в IPv6,
+а nginx слушает IPv4.
+
+## Фронтенд (React + TypeScript)
+
+Витрина на React живёт в `frontend/` того же репозитория: изменение API и интерфейса,
+который его использует, попадают в один Pull Request и один релиз.
+
+При разработке запросы идут так:
+
+```
+Браузер ── http://localhost:5173/… ──▶ frontend (Vite): index.html, модули React
+Браузер ── http://localhost:5173/api/… ──▶ Vite ──прокси──▶ web:8000 (Django)
+```
+
+Для браузера страница и API приходят с одного источника (`localhost:5173`), поэтому CORS не нужен.
+
+Запуск:
+
+```
+docker compose up -d frontend
+docker compose logs -f frontend          # дождаться «VITE … ready»
+curl -s "http://localhost:5173/api/catalog/products/?page=1" | head -c 200
+```
+
+Витрина: http://localhost:5173/ · Swagger UI: http://127.0.0.1:8000/api/docs/ ·
+схема OpenAPI: http://127.0.0.1:8000/api/schema/
+
+На компьютере (нужен Node.js 24) — для редактора и быстрых проверок:
+
+```
+cd frontend
+npm install
+npm run api:types     # перегенерировать src/api/schema.d.ts (Django должен быть запущен)
+npm run typecheck && npm run lint && npm test
+```
+
+Типы API не пишутся руками: их генерирует `openapi-typescript` из схемы drf-spectacular.
+`src/api/schema.d.ts` коммитится — без него не соберётся фронтенд, а изменения в нём
+на code review показывают, как изменился контракт API.
+
+`VITE_USE_POLLING=1` в `.env` нужен на Windows, если файлы проекта лежат вне файловой
+системы WSL2: события изменения файлов не доходят до контейнера, и Vite переходит на опрос.
+
+### Что умеет витрина
+
+- Каталог: дерево категорий, фильтры и сортировка в адресе (`/?category=books&ordering=-price`),
+  поиск с задержкой 300 мс, страницы, заготовки при загрузке, ошибка с кнопкой повтора.
+- Карточка товара: хлебные крошки по цепочке родителей категории, отзывы, форма отзыва
+  (оценка звёздами, работает с клавиатуры) для вошедших.
+- Предзагрузка карточки при наведении на название (`prefetchQuery`).
+- Подсказка при опечатке: если по запросу ничего не нашлось, API отдаёт `suggestion`
+  (похожий товар через `TrigramWordSimilarity`), а витрина показывает ссылку «Возможно, вы искали».
+- Задержка ввода — общий механизм для всех текстовых полей фильтра (поиск, цена от, цена до).
+- Вход и регистрация по JWT, обновление access-токена одним запросом на всё приложение.
+- Корзина гостя в `localStorage` (цены — снимок на момент добавления) переносится на сервер
+  при входе через `POST /api/cart/merge/`; количество меняется оптимистично, с откатом при ошибке.
+- Оформление заказа на React Hook Form + Zod: ошибки сервера раскладываются по полям,
+  общие — в корень формы. Промокод, остатки и цены проверяет сервер.
+- Кабинет: список заказов с постраничным выводом, заказ с историей статусов, отмена по `can_cancel`.
+- Раздел менеджера (загружается лениво): фильтр по статусу в адресе, кнопки переходов строятся
+  по `allowed_transitions` из API, действие подтверждается модальным окном с комментарием.
+
+### Защита маршрутов
+
+Проверка входа — в загрузчиках маршрутов, до отрисовки страницы: гость на `/checkout` попадает
+на `/login?next=/checkout`, а покупатель в `/manager/orders` получает 403 от загрузчика и видит
+«Нет доступа». Это удобство, а не безопасность: права всё равно проверяет сервер.
+
+### Схема API
+
+`manage.py spectacular --validate --fail-on-warn` проходит **без предупреждений и ошибок** —
+это проверяет контрактный тест `orders/tests/test_spa_api.py`. Исправлены неточности схемы:
+
+1. `in_stock`, `discount_percent`, `rating` — аннотации типов, иначе схема обещала строку.
+2. `Category.parent` — `allow_null=True`: у категории верхнего уровня родителя нет.
+3. `GET /api/catalog/products/{slug}/reviews/` — `many=True` и `pagination_class=None`:
+   действие отдаёт массив, а схема заворачивала его в постраничный ответ.
+4. Корзина и заказы — `GenericAPIView` с `serializer_class` и `@extend_schema` вместо `APIView`
+   (было «unable to guess serializer»), `swagger_fake_view` в `get_queryset` заказов,
+   `ENUM_NAME_OVERRIDES` для одного набора статусов заказа.
+
 ## Переменные окружения
 
 | Файл | Для чего | Переменные |
 |---|---|---|
-| `.env` (из `.env.example`) | окружение разработки | `SECRET_KEY`, `ALLOWED_HOSTS`, `POSTGRES_*`, `DATABASE_URL`, `EMAIL_*`, `JWT_*`, `LOG_LEVEL` |
+| `.env` (из `.env.example`) | окружение разработки | `SECRET_KEY`, `ALLOWED_HOSTS`, `POSTGRES_*`, `DATABASE_URL`, `EMAIL_*`, `JWT_*`, `LOG_LEVEL`, `CELERY_BROKER_URL`, `FRONTEND_HOST_PORT`, `VITE_USE_POLLING` |
 | `.env.prod` (из `.env.prod.example`) | прод-стенд | `APP_VERSION`, `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `POSTGRES_*`, `GUNICORN_WORKERS`, `LOG_LEVEL` |
 
 Оба файла в репозиторий не коммитятся; в репозитории только `.example`-версии.
@@ -139,6 +287,33 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod exec db sh -c 'pg
 docker compose exec web python manage.py test --settings=config.settings.test
 docker compose exec web coverage run manage.py test --settings=config.settings.test
 docker compose exec web coverage report
+```
+
+Фронтенд (нужен Node.js 24):
+
+```
+cd frontend
+npm run typecheck && npm run lint && npm test
+npx playwright install chromium      # один раз
+npm run e2e                          # магазин должен быть запущен
+```
+
+Vitest + Testing Library + MSW: **40 тестов** — разбор адреса в параметры запроса, дерево и
+цепочка категорий, каталог (загрузка, фильтры из адреса, сортировка, ошибка с повтором,
+подсказка при опечатке, задержка ввода), хлебные крошки, корзина гостя, схема оформления,
+обновление JWT одним запросом, сессия и защита маршрутов, форма отзыва, модальное окно менеджера,
+компонент из части 9.
+
+Playwright: **4 e2e-теста** против запущенного магазина (разработка или стенд) — «гость собирает
+корзину, входит и оформляет заказ», «менеджер подтверждает новый заказ», «покупатель не попадает
+в раздел менеджера» и «консоль на страницах с формами чистая» (проверяет, что строгая CSP не
+ругается на Zod). Они меняют данные базы: оформляют и подтверждают заказы.
+
+На стенде те же тесты идут против собранного фронтенда:
+
+```
+cd frontend
+E2E_BASE_URL=https://localhost npm run e2e
 ```
 
 `config/settings/test.py` подменяет хешер паролей на быстрый MD5 — в тестах медленный

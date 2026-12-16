@@ -8,3 +8,7 @@ Pillow==13.0.0
 gunicorn==26.2.0
 celery==5.7.0
 redis==8.2.1
+# kombu (транспорт redis) импортирует packaging.version, а Celery его не притягивает:
+# без этой строки worker в прод-образе падает с ModuleNotFoundError
+packaging==26.4
+drf-spectacular==0.30.0

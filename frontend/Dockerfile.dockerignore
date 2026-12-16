@@ -1,0 +1,9 @@
+# Свой список исключений для frontend/Dockerfile (корневой .dockerignore исключает frontend/ целиком)
+*
+!frontend/
+!nginx/default.conf
+frontend/node_modules
+frontend/dist
+frontend/test-results
+frontend/playwright-report
+frontend/.env*
