@@ -438,3 +438,8 @@ button.secondary {
 .modal .actions {
   margin-top: 16px;
 }
+
+.footer {
+  padding: 16px 24px;
+  font-size: 13px;
+}

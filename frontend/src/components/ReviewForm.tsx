@@ -1,8 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { useForm, useWatch } from 'react-hook-form'
-import { z } from 'zod'
 import { api, toApiError } from '../api/client'
+import { z } from '../lib/zod'
 import StarRating from './StarRating'
 
 const schema = z.object({

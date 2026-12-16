@@ -73,19 +73,43 @@ services:
         condition: service_started
 
   nginx:
-    image: nginx:1.29-alpine
+    image: shop-nginx:${APP_VERSION}
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      target: prod
+      args:
+        APP_VERSION: ${APP_VERSION}
     restart: unless-stopped
     ports:
       - "80:80"
       - "443:443"
     volumes:
-      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ./nginx/certs:/etc/nginx/certs:ro
       - static_data:/app/staticfiles:ro
       - media_data:/app/media:ro
     depends_on:
       web:
         condition: service_healthy
+    healthcheck:
+      # Проверяем не контейнер, а сайт целиком: nginx, gunicorn и базу за ним.
+      # localhost внутри контейнера резолвится в IPv6, а nginx слушает IPv4,
+      # поэтому идём на 127.0.0.1 и явно передаём Host из ALLOWED_HOSTS
+      test:
+        [
+          "CMD",
+          "wget",
+          "-q",
+          "--no-check-certificate",
+          "--header=Host: localhost",
+          "-O",
+          "-",
+          "https://127.0.0.1/healthz/",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   mailpit:
     image: axllent/mailpit
