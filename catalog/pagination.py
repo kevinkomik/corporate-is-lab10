@@ -47,8 +47,7 @@ class ProductPagination(PageNumberPagination):
                     "type": "string",
                     "nullable": True,
                     "description": (
-                        "Название похожего товара, если по запросу ничего не нашлось. "
-                        "Иначе null."
+                        "Название похожего товара, если по запросу ничего не нашлось. Иначе null."
                     ),
                 },
             },
