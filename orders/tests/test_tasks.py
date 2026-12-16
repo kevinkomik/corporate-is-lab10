@@ -93,3 +93,12 @@ class CeleryEmailTests(TestCase):
                 order = self.order()
         self.assertTrue(Order.objects.filter(pk=order.pk).exists())
         self.assertEqual(mail.outbox, [])
+
+    def test_broker_outage_does_not_break_checkout(self):
+        """Негативный сценарий: Redis недоступен — заказ всё равно оформлен, ошибка в логе."""
+        add_to_cart(self.cart, self.variant, 1)
+        with patch.object(send_order_placed_task, "delay", side_effect=OSError("broker down")):
+            with self.assertLogs("orders.tasks", level="ERROR"):
+                with self.captureOnCommitCallbacks(execute=True):
+                    order = place_order(user=self.user, cart=self.cart, **CUSTOMER)
+        self.assertTrue(Order.objects.filter(pk=order.pk).exists())
