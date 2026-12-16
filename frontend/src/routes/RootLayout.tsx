@@ -4,6 +4,7 @@ import { logout, meQuery } from '../auth/session'
 import { useCart } from '../cart/useCart'
 import CategoryNav from '../components/CategoryNav'
 import { formatPrice } from '../lib/format'
+import { prefetchLoginPage } from '../lib/prefetch'
 
 export default function RootLayout() {
   const navigation = useNavigation()
@@ -41,7 +42,9 @@ export default function RootLayout() {
               </button>
             </>
           ) : (
-            <NavLink to="/login">Войти</NavLink>
+            <NavLink to="/login" onMouseEnter={prefetchLoginPage} onFocus={prefetchLoginPage}>
+              Войти
+            </NavLink>
           )}
         </nav>
       </header>
@@ -53,6 +56,7 @@ export default function RootLayout() {
           <Outlet />
         </main>
       </div>
+      <footer className="footer muted">Версия {import.meta.env.VITE_APP_VERSION ?? 'dev'}</footer>
     </>
   )
 }

@@ -41,3 +41,23 @@ test('покупатель не попадает в раздел менедже�
   await page.goto('/manager/orders')
   await expect(page.getByRole('heading', { name: 'Нет доступа' })).toBeVisible()
 })
+
+test('консоль на страницах с формами чистая: CSP без unsafe-eval, Zod без jit', async ({ page }) => {
+  const problems: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'error') problems.push(message.text())
+  })
+  page.on('pageerror', (error) => problems.push(error.message))
+
+  await page.goto('/login')
+  await page.getByLabel('Имя пользователя').fill('buyer')
+  await page.getByLabel('Пароль').fill('buyer12345')
+  await page.getByRole('button', { name: 'Войти' }).click()
+  await expect(page.getByRole('button', { name: 'Выйти' })).toBeVisible()
+
+  // Форма оформления использует ту же схему Zod — проверяем и её
+  await page.goto('/checkout')
+  await expect(page.getByRole('heading', { name: 'Оформление заказа' })).toBeVisible()
+
+  expect(problems).toEqual([])
+})

@@ -1,12 +1,16 @@
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { Suspense, lazy } from 'react'
 import { useParams } from 'react-router'
 import { productQuery } from '../api/queries'
 import { meQuery } from '../auth/session'
 import AddToCartButton from '../components/AddToCartButton'
 import Breadcrumbs from '../components/Breadcrumbs'
-import ReviewForm from '../components/ReviewForm'
 import Reviews from '../components/Reviews'
 import { formatPrice } from '../lib/format'
+
+// Форма отзыва тянет Zod и React Hook Form: грузим её отдельным файлом,
+// чтобы они не попадали в основной (каталог и карточка товара)
+const ReviewForm = lazy(() => import('../components/ReviewForm'))
 
 export default function ProductPage() {
   const { slug } = useParams() as { slug: string }
@@ -41,7 +45,11 @@ export default function ProductPage() {
       <p>{product.description}</p>
       <h2>Отзывы ({product.reviews_count})</h2>
       <Reviews slug={slug} />
-      {me && <ReviewForm slug={slug} />}
+      {me && (
+        <Suspense fallback={<p className="muted">Форма отзыва загружается…</p>}>
+          <ReviewForm slug={slug} />
+        </Suspense>
+      )}
     </article>
   )
 }

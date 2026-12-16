@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import { formatPrice } from '../lib/format'
+import { prefetchCheckoutPage } from '../lib/prefetch'
 import { useCart } from './useCart'
 
 export default function CartPage() {
@@ -61,7 +62,12 @@ export default function CartPage() {
           Цены предварительные: после входа корзина перейдёт на сервер, и он пересчитает сумму.
         </p>
       )}
-      <Link className="button" to="/checkout">
+      <Link
+        className="button"
+        to="/checkout"
+        onMouseEnter={prefetchCheckoutPage}
+        onFocus={prefetchCheckoutPage}
+      >
         Оформить заказ
       </Link>
     </section>

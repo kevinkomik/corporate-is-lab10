@@ -12,6 +12,7 @@
     "test:watch": "vitest",
     "e2e": "playwright test",
     "preview": "vite preview",
+    "analyze:bundle": "node scripts/analyze-bundle.mjs",
     "api:types": "npx --yes openapi-typescript@7.13.0 http://localhost:8000/api/schema/ -o src/api/schema.d.ts"
   },
   "dependencies": {
@@ -38,6 +39,7 @@
     "jsdom": "^31.3.0",
     "msw": "^3.0.11",
     "oxlint": "^1.97.0",
+    "rollup-plugin-visualizer": "^7.3.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.3",
     "vitest": "^5.1.2"
