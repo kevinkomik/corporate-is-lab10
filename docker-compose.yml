@@ -84,4 +84,4 @@ volumes:
   # Имя тома фиксировано, поэтому все лабораторные работают с одной базой.
   # Том не внешний: на новом компьютере Docker создаст его при первом запуске.
   pgdata:
-    name: corporate-is-lab1_pgdata
+    name: corporate-is-lab10_pgdata
